@@ -1,9 +1,7 @@
-<p align="center"><img src="docs/images/banner.jpg" alt="Flow Studio: 50 free credits a day. Stop letting them expire." width="100%"></p>
-
-<h3 align="center">You had 50 free video credits today. Did you use them?</h3>
+<p align="center"><img src="docs/images/banner.jpg" alt="Flow Studio: your own AI film crew. Turn an idea into a finished video, and approve every step from your phone." width="100%"></p>
 
 <p align="center">
-  Flow Studio turns them into real videos. It writes, draws, films and edits.<br>
+  Give it one idea. It writes the script, casts the characters, films the clips and edits the video.<br>
   <b>You just tap “Approve” on your phone.</b>
 </p>
 
@@ -29,7 +27,7 @@
 🌍 &nbsp;Two full versions: Hindi and English<br>
 🎭 &nbsp;Same faces and voices in every shot<br>
 🎵 &nbsp;Music, titles, logo and captions included<br>
-💳 &nbsp;**144 credits.** That is about three days of 50
+💳 &nbsp;**144 Flow credits** in total
 
 Script, cast, voices, clips and edit: Flow Studio.<br>
 Music: Google Flow Music, from a prompt Claude wrote.<br>
@@ -53,23 +51,9 @@ Your computer works at home. Your phone buzzes. You tap **2**, and it moves on t
 
 > The one condition: your computer has to be on and awake. You only go back to it to sign in, to start the final edit, or if Flow ever blocks you.
 
-## Why your credits go to waste
-
-Google gives every Flow account without a paid plan [**50 free credits a day**](https://support.google.com/flow/answer/16526234?hl=en). What you don't use does not carry over.
-
-But one good shot needs a script, a character who looks the same twice, a prompt, a check and a download. Then all of it again for the next shot. So most days, nothing happens.
-
-**That boring part is what Flow Studio does for you.** Here is what a day of credits can buy:
-
-| 50 credits | You get |
-|---|---|
-| 🏃 Action clips | About **5 clips** of 8 seconds |
-| 🗣️ Talking clips with lip-sync | About **16 seconds** |
-| 🖼️ Images | Normally **free** |
-
-<sub>720p prices as seen in Flow in December 2026. Which models the free credits cover can differ by account and country. Flow Studio reads the real price before every clip.</sub>
-
 ## What you get
+
+One good shot needs a script, a character who looks the same twice, a prompt, a check and a download. Then all of it again for the next shot. **Flow Studio does that part for you.**
 
 | Your new crew | What it does |
 |---|---|
@@ -87,6 +71,19 @@ But one good shot needs a script, a character who looks the same twice, a prompt
 Claude builds the whole timeline in the free [VN Video Editor](https://www.vlognow.me): cuts, music that goes down when someone speaks, titles, and your logo in every shot. You can still change anything by hand.
 
 <p align="center"><img src="docs/images/vn.jpg" alt="The finished timeline in VN Video Editor" width="100%"></p>
+
+## What it costs
+
+Images are normally free. Clips use the credits in your own Flow account:
+
+| Clip | Price |
+|---|---|
+| 🏃 Action, 8 seconds | About **10 credits** |
+| 🗣️ Talking with lip-sync, 7 seconds | About **21 credits** |
+
+Flow accounts without a paid plan get [50 free credits a day](https://support.google.com/flow/answer/16526234?hl=en).
+
+<sub>720p prices as seen in Flow in December 2026. Which models the free credits cover can differ by account and country. Flow Studio reads the real price before every clip.</sub>
 
 ## Start in 5 minutes
 
@@ -167,4 +164,4 @@ Claude does the work and you make the decisions. Flow Studio is a small server o
 | 🔧 [Reference](docs/reference.md) | Commands, settings, tools, the code |
 
 <p align="center"><sub>Tested on a Mac. Windows and Linux are supported in the code, but nobody has tried them yet.</sub></p>
-<p align="center"><b>Tomorrow you get 50 more. What will you make?</b></p>
+<p align="center"><b>What will you make first?</b></p>
