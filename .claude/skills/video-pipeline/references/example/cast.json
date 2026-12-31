@@ -1,0 +1,17 @@
+{
+  "cast": [
+    {
+      "name": "Mira", "kind": "character",
+      "look": "@Mira, a 12-year-old fishing-village girl, slim, warm brown skin, round face, large dark eyes, thick black plait over her left shoulder, small scar on the right eyebrow. Mustard-yellow raincoat with wooden buttons, navy trousers, a brass whistle on a red cord. Curious, determined look.",
+      "personality": "Brave and impatient. Leans forward when she talks. Never shouts at the Keeper.",
+      "voice": {"gender": "female", "traits": ["young", "warm"], "pitch": "mid-high", "performance": "A 12-year-old girl. Bright, quick, a little breathless, trying to sound braver than she is.", "line": "The light is out. Someone has to go up."}
+    },
+    {
+      "name": "Keeper", "kind": "character",
+      "look": "@Keeper, a lighthouse keeper aged about 70, tall and stooped, deeply lined tan face, short white beard, pale grey eyes. Heavy dark-green wool coat, grey scarf, worn leather gloves. Tired, kind look.",
+      "personality": "Slow and dry-humoured. Looks at the sea, not at people.",
+      "voice": {"gender": "male", "traits": ["old", "wise"], "pitch": "low", "performance": "A 70-year-old sailor. Low, rough, unhurried, with a pause before the important word.", "line": "Tonight, those stairs are yours."}
+    },
+    {"name": "Lighthouse", "kind": "place", "look": "A tall white stone lighthouse on black rocks at night in a storm, its lamp dark, a narrow path of wet steps leading to a red door, huge waves, one small lantern by the door."}
+  ]
+}

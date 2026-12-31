@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "flow-studio": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PROJECT_DIR:-.}/src/server.ts"
+      ],
+      "env": {
+        "DAILY_CREDIT_LIMIT": "${DAILY_CREDIT_LIMIT:-50}",
+        "PAUSE_SECONDS": "${PAUSE_SECONDS:-30-180}"
+      }
+    }
+  }
+}

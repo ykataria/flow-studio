@@ -1,0 +1,39 @@
+# Installed packages
+node_modules/
+
+# Logins, tokens and personal settings
+.env
+.env.*
+telegram.json
+chrome-profile/
+.claude/settings.local.json
+
+# Your projects and everything made for them: scripts, images, clips, edits, logo.
+# Private by default. To keep scripts and settings in your own private repo, remove these two lines;
+# pictures, sound and video are still left out by the rules further down.
+projects/*
+!projects/.gitkeep
+
+# This computer's own records
+data/
+logs/
+downloads/
+*.log
+
+# Pictures, sound and video anywhere, except the pictures the docs use
+*.mp4
+*.mov
+*.m4a
+*.mp3
+*.wav
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+!docs/images/*
+
+# Tools and system files
+.playwright-cli/
+.DS_Store
+review*.md

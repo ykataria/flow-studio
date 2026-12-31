@@ -1,0 +1,30 @@
+{
+  "name": "flow-studio",
+  "version": "0.4.0",
+  "private": true,
+  "description": "Makes multi-part videos with Claude Code and Google Flow, with the user's approval at every step.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "login": "node src/login.ts",
+    "telegram": "node src/telegram.ts",
+    "phone": "CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0 CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0 caffeinate -i claude",
+    "schedule": "node --no-warnings src/schedule.ts",
+    "daily": "node --no-warnings src/schedule.ts run",
+    "auto-choose": "node --no-warnings src/auto.ts",
+    "start": "node src/server.ts",
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "playwright-core": "1.66.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "typescript": "7.1.2"
+  }
+}

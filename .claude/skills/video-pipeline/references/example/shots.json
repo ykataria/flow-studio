@@ -1,0 +1,36 @@
+{
+  "shots": [
+    {
+      "id": "s01", "section": "hook", "kind": "action", "seconds": 8, "mode": "frames", "model": "veo-lite", "place": "Lighthouse",
+      "action": "Storm waves hit the rocks and the lighthouse lamp goes dark.", "camera": "Slow push in",
+      "images": [
+        {"slot": "start", "prompt": "Wide shot of @Lighthouse at night in a storm, its lamp shining bright.", "references": ["@Lighthouse"]},
+        {"slot": "end", "prompt": "The same view, slightly closer. Keep everything identical, but the lamp is now completely dark.", "references": ["s01.start"]}
+      ],
+      "video_prompt": "Waves crash over the rocks and rain blows sideways. The lamp flickers twice, then dies. The camera pushes in slowly and ends exactly on the end image.",
+      "sfx": "roaring storm, one dull thud as the lamp dies"
+    },
+    {
+      "id": "s02", "section": "situation", "kind": "talking", "seconds": 5, "characters": ["Mira"], "place": "Lighthouse",
+      "action": "Mira turns from the tower to the viewer and speaks.", "camera": "Medium close-up, still",
+      "lines": [{"speaker": "Mira", "delivery": "breathless but determined", "text": {"en": "The light is out. Someone has to go up.", "hi": "रोशनी बुझ गई। किसी को ऊपर जाना होगा।"}}],
+      "images": [{"slot": "ref1", "use": "s01.end"}],
+      "video_prompt": "Medium close-up of @Mira in the rain in front of the dark lighthouse. She turns from the tower to the viewer. The camera stays still.",
+      "sfx": "rain and wind"
+    },
+    {
+      "id": "s03", "section": "beat", "kind": "talking", "seconds": 5, "characters": ["Keeper"], "place": "Lighthouse",
+      "action": "The Keeper holds out his keys.", "camera": "Medium shot, still",
+      "lines": [{"speaker": "Keeper", "delivery": "quiet, after a pause", "text": {"en": "Tonight, those stairs are yours.", "hi": "आज रात वो सीढ़ियाँ तुम्हारी हैं।"}}],
+      "images": [{"slot": "ref1", "use": "s01.end"}],
+      "video_prompt": "Medium shot of @Keeper beside the red door, rain on his coat. He looks at the sea, then holds out a ring of iron keys. The camera stays still.",
+      "sfx": "wind, keys clinking"
+    },
+    {
+      "id": "s04", "section": "payoff", "kind": "still", "seconds": 6, "place": "Lighthouse",
+      "action": "The dark tower; slow zoom, rain and lightning added in the edit.",
+      "images": [{"slot": "ref1", "use": "s01.end"}],
+      "on_screen_text": {"en": "To be continued", "hi": "आगे जारी"}
+    }
+  ]
+}
