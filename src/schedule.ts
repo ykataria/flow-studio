@@ -1,9 +1,10 @@
 // One video session a day, started by the Mac itself. All questions go to the user's phone, because nobody is at the computer.
 //   npm run schedule -- 20:00    turn it on, or change the time
+//   npm run schedule -- 20:00 window    run it in a Terminal window you can watch and type in; "hidden" runs it unseen again
 //   npm run schedule             show the time and the last sessions
 //   npm run schedule -- off      turn it off
 import {execFileSync, spawn} from 'node:child_process';
-import {accessSync, appendFileSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
+import {accessSync, appendFileSync, chmodSync, constants, existsSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {delimiter, dirname, join} from 'node:path';
 import {setTimeout as sleep} from 'node:timers/promises';
@@ -51,15 +52,17 @@ export const ALLOWED = ['Skill(video-pipeline)', 'Skill(video-script)', 'Edit(pr
 /** Only for a person at the computer. The last two hold the approvals and the progress page, which only the tools may write. */
 export const REFUSED = [...T('clear_block abandon_job flow_login start_project test_clip upscale_clip upload_image'), 'Edit(projects/**/state.json)', 'Edit(projects/**/PROGRESS.md)'];
 
-export const prompt = (end: Date, at?: Time) => `This is the daily video session. Continue the user's video project with the video-pipeline skill.
+export const prompt = (end: Date, at?: Time, window = false) => `This is the daily video session. Continue the user's video project with the video-pipeline skill.
 
-Nobody is at the computer. The user sees only what you send with phone_send and phone_ask, never what you write here.
+${window
+  ? 'This window is open on the user\'s computer, but they may be away. Begin with this line here: "To go on here instead of on your phone, press Esc and type." Ask everything on the phone. If they write here, go on here, without phone questions, until they say that they are leaving.'
+  : 'Nobody is at the computer. The user sees only what you send with phone_send and phone_ask, never what you write here.'}
 
 1. Call project_status. If more than one project is unfinished, ask on the phone which one to continue.
 2. Before anything else, ask with phone_ask: what comes next, what it will cost, and how many credits are left today. Buttons: "Continue" and "Not today". Then phone_wait. Do no work and spend no credits before they press Continue.
 3. Then work through everything in "ready", with every question and approval on the phone, as the skill describes. Do not wait for one approval while something else can go on.
 4. When nothing else can go on, use phone_wait with ${WAIT} minutes or less, and never past ${clock(end)}, when this session is closed. If nobody answers, call pause_project, send one short message about where things stand, and finish. Approvals that are still open can be answered later: the next session picks them up.
-5. The session closes as soon as you finish your turn. While a job is running, keep calling get_job until it is done.
+5. ${window ? `When you finish your turn, the window stays open for the user until ${clock(end)}, but nothing goes on by itself.` : 'The session closes as soon as you finish your turn.'} While a job is running, keep calling get_job until it is done.
 6. Start no new image or clip after ${clock(new Date(end.getTime() - 20 * 60_000))}.
 7. Some tools are switched off here, such as running commands, VN Video Editor, uploading a picture, signing in to Flow and clearing a block. If one is needed, say on the phone what to do at the computer, then finish. If you could not look inside a clip yourself, say so when you send it.
 8. At the end, call pause_project and send a short summary: what was finished, the credits used, and what comes next${at ? ` in the next session at ${show(at)}` : ''}.`;
@@ -70,9 +73,9 @@ export const guides = (claudeDir = process.env.CLAUDE_CONFIG_DIR || join(homedir
   return [...new Set([link, real])].map((d) => `Read(/${d}/**)`);
 });
 
-export const claudeArgs = (text: string) => ['-p', text, '--name', 'Daily video session', '--permission-mode', 'dontAsk',
+export const claudeArgs = (text: string, window = false) => [...(window ? [] : ['-p']), text, '--name', 'Daily video session', '--permission-mode', 'dontAsk',
   '--strict-mcp-config', '--mcp-config', '.mcp.json', '--tools', 'Read,Edit,Write,Skill,ToolSearch',
-  '--allowedTools', ...ALLOWED, ...guides(), '--disallowedTools', ...REFUSED, '--output-format', 'stream-json', '--verbose'];
+  '--allowedTools', ...ALLOWED, ...guides(), '--disallowedTools', ...REFUSED, ...(window ? [] : ['--output-format', 'stream-json', '--verbose'])];
 
 // ---------------------------------------------------------------- one session
 
@@ -100,7 +103,20 @@ export const readResult = (jsonl: string): Result => {
   return r;
 };
 
-const session = async (at?: Time) => {
+const KEPT = ['CLAUDE_CONFIG_DIR', 'DAILY_CREDIT_LIMIT', 'PAUSE_SECONDS'];
+const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+/** A file that Terminal opens in a window of its own. It carries the settings along, because Terminal does not know them. */
+export const windowScript = (at: string, env: NodeJS.ProcessEnv, root = ROOT, node = process.execPath) => `#!/bin/sh
+${['PATH', 'CLAUDE_BIN', ...KEPT].filter((k) => env[k]).map((k) => `export ${k}=${quote(env[k]!)}`).join('\n')}
+cd ${quote(root)} && exec ${quote(node)} --no-warnings src/schedule.ts run ${quote(at)} here
+`;
+const openWindow = (at: string) => {
+  mkdirSync(LOGS, {recursive: true});
+  const file = join(LOGS, 'daily.command'); writeFileSync(file, windowScript(at, process.env)); chmodSync(file, 0o700);
+  execFileSync('open', [file]);
+};
+
+const session = async (at?: Time, window = false) => {
   mkdirSync(LOGS, {recursive: true});
   // Keeps the Mac awake from now until this program ends, also while it waits to be online.
   if (process.platform === 'darwin') spawn('caffeinate', ['-i', '-w', String(process.pid)], {stdio: 'ignore'}).on('error', () => {}).unref();
@@ -113,9 +129,9 @@ const session = async (at?: Time) => {
 
   const end = new Date(now.getTime() + LONGEST * 60_000), record = join(LOGS, `daily-${day(now)}-${clock(now).replace(':', '')}.jsonl`);
   for (const old of readdirSync(LOGS).filter((f) => /^daily-.*\.jsonl$/.test(f)).sort().slice(0, -(KEEP - 1))) rmSync(join(LOGS, old));
-  const out = openSync(record, 'w', 0o600);
+  const out = window ? undefined : openSync(record, 'w', 0o600);
   note(`Started. It ends by ${clock(end)}.`);
-  const child = spawn(process.env.CLAUDE_BIN ?? 'claude', claudeArgs(prompt(end, at)), {cwd: ROOT, stdio: ['ignore', out, out],
+  const child = spawn(process.env.CLAUDE_BIN ?? 'claude', claudeArgs(prompt(end, at, window), window), {cwd: ROOT, stdio: out === undefined ? 'inherit' : ['ignore', out, out],
     env: {...process.env, CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS: '0', CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT: '0'}}); // a question may wait for hours
   let closed = false;
   const watch = setInterval(() => { // by the clock, so time asleep counts too
@@ -125,7 +141,7 @@ const session = async (at?: Time) => {
   const code = await new Promise<number | null>((done) => { child.on('error', (e) => { note(`Claude could not start: ${e.message}`); done(-1); }); child.on('exit', done); });
   clearInterval(watch);
 
-  const r = readResult(readFileSync(record, 'utf8')), ok = code === 0 && r.ok;
+  const r: Result = window ? {ok: true, text: '', refused: []} : readResult(readFileSync(record, 'utf8')), ok = code === 0 && r.ok;
   note(`${ok ? 'Finished' : closed ? 'Closed at the time limit' : `Failed (exit ${code}): ${r.text.slice(0, 300)}`}.${r.refused.length ? ` Refused tools: ${r.refused.join(', ')}.` : ''}${r.session ? ` To read it: claude --resume ${r.session}` : ''}`);
   if (closed) await tell('Today\'s video session reached its time limit and was closed. Your work is saved.');
   else if (!ok) await tell(`Today's video session stopped because of a problem${r.text ? `: ${r.text.slice(0, 300)}` : ''}. Your work is saved. Details are in logs/daily.log on your computer.`);
@@ -156,32 +172,35 @@ const off = () => { try { launchctl('bootout', `${target()}/${LABEL}`); } catch 
 /** What was set last time, so that changing only the time does not move the session to another Claude account. */
 export const kept = (file: string): Record<string, string> => (existsSync(file) ? JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', file]).toString()).EnvironmentVariables ?? {} : {});
 
-const on = (at: Time) => {
+const on = (at: Time, where: string) => {
+  if (!['', 'window', 'hidden'].includes(where)) throw new Error('After the time, give "window" or "hidden", or nothing to keep it as it is.');
   const claude = onPath('claude');
   if (!claude) throw new Error('Claude Code was not found. Install it, then try again.');
   if (!loadPhone(PHONE)) throw new Error('The phone is not set up yet. Run "npm run telegram" first.');
   const env: Record<string, string> = {CLAUDE_BIN: claude, PATH: [...new Set([dirname(process.execPath), dirname(claude), '/usr/local/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':')};
   const before = kept(PLIST);
-  for (const k of ['CLAUDE_CONFIG_DIR', 'DAILY_CREDIT_LIMIT', 'PAUSE_SECONDS']) { const v = process.env[k] || before[k]; if (v) env[k] = v; }
+  for (const k of KEPT) { const v = process.env[k] || before[k]; if (v) env[k] = v; }
+  if (where ? where === 'window' : before.DAILY_WINDOW) env.DAILY_WINDOW = '1';
   mkdirSync(LOGS, {recursive: true}); mkdirSync(dirname(PLIST), {recursive: true});
   off();
   writeFileSync(PLIST, plist(at, [process.execPath, '--no-warnings', join(ROOT, 'src', 'schedule.ts'), 'run', show(at)], env, join(LOGS, 'daily.out')));
   launchctl('bootstrap', target(), PLIST);
-  console.log(`On: every day at ${show(at)}. Questions will come to your phone.\nClaude account folder: ${env.CLAUDE_CONFIG_DIR ?? 'the default'}\nThe computer must be on and awake. If it wakes up to ${LATEST_START / 60} hours late, the session starts then; after that it is skipped.`);
+  console.log(`On: every day at ${show(at)}, ${env.DAILY_WINDOW ? 'in a Terminal window' : 'hidden'}. Questions will come to your phone.\nClaude account folder: ${env.CLAUDE_CONFIG_DIR ?? 'the default'}\nThe computer must be on and awake. If it wakes up to ${LATEST_START / 60} hours late, the session starts then; after that it is skipped.${env.DAILY_WINDOW ? '\nIf you have not done it yet: run "claude" once in this folder, say that you trust it, and close it. Otherwise the window waits at that question.' : ''}`);
 };
 const status = () => {
   const at = existsSync(PLIST) ? /<string>run<\/string><string>([\d:]+)</.exec(readFileSync(PLIST, 'utf8'))?.[1] : undefined;
-  console.log(at && loaded() ? `On: every day at ${at}.` : 'Off. Turn it on with: npm run schedule -- 20:00');
+  console.log(at && loaded() ? `On: every day at ${at}, ${kept(PLIST).DAILY_WINDOW ? 'in a Terminal window' : 'hidden'}.` : 'Off. Turn it on with: npm run schedule -- 20:00');
   if (existsSync(LOG)) console.log(`\nLast sessions:\n${readFileSync(LOG, 'utf8').trim().split('\n').slice(-8).join('\n')}`);
 };
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const [what = '', time = ''] = process.argv.slice(2);
+  const [what = '', time = '', here = ''] = process.argv.slice(2);
   try {
-    if (what === 'run') await session(parseTime(time)).catch((e: Error) => note(`Failed: ${e.message}`));
+    if (what === 'run' && process.env.DAILY_WINDOW && !here) openWindow(time);
+    else if (what === 'run') await session(parseTime(time), here === 'here').catch((e: Error) => note(`Failed: ${e.message}`));
     else if (process.platform !== 'darwin') throw new Error('Only a Mac can be set up from here. On Linux, let cron run "npm run daily" at the time you want.');
     else if (!what) status();
     else if (what === 'off') { off(); console.log('Off. Nothing will start by itself.'); }
-    else { const at = parseTime(what); if (!at) throw new Error('Give a time such as 20:00, or "off".'); on(at); }
+    else { const at = parseTime(what); if (!at) throw new Error('Give a time such as 20:00, or "off".'); on(at, time); }
   } catch (e) { console.error((e as Error).message); process.exitCode = 1; }
 }

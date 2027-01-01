@@ -50,7 +50,7 @@ From then on, start Claude with `npm run phone` and say **"Use my phone."** More
 npm run schedule -- 20:00
 ```
 
-Set up the phone first, because this session asks everything there. [How it behaves](phone.md#a-session-every-day).
+Set up the phone first, because this session asks everything there. It runs unseen; add `window` after the time to watch it and type in it. [How it behaves](phone.md#a-session-every-day).
 
 ## 4. VN Video Editor
 

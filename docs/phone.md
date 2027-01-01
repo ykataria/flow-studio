@@ -45,15 +45,18 @@ Then say **"Use my phone."** This command keeps a Mac awake and lets a question 
 On a Mac, a session can start by itself at a fixed time.
 
 ```bash
-npm run schedule -- 20:00     # turn it on, or change the time (24-hour clock)
-npm run schedule              # show the time and the last sessions
-npm run schedule -- off       # turn it off
+npm run schedule -- 20:00          # turn it on, or change the time (24-hour clock)
+npm run schedule -- 20:00 window   # run it in a window you can watch
+npm run schedule -- 20:00 hidden   # run it unseen again (the default)
+npm run schedule                   # show the time and the last sessions
+npm run schedule -- off            # turn it off
 ```
 
 If you use a custom `CLAUDE_CONFIG_DIR`, put it in front of the first command. It is remembered.
 
 - **It asks first.** It tells you what comes next and what it costs, and does nothing until you press Continue. Without an answer it closes after 2 hours. No session lasts longer than 4 hours.
-- **It runs without a window** and can only use Flow Studio's tools and change files in `projects/`. It cannot run commands, sign in, clear a block or edit in VN. It tells you when one of these is needed.
+- **Hidden or in a window.** Hidden, you see it only on your phone. In a window, Terminal opens at that time and shows everything. The questions still go to your phone, but you can take over at the computer: press Esc and type. The window stays open until you close it or the 4 hours are over. Start `claude` in this folder once before and say that you trust it, or the window waits at that question.
+- **It is limited, in both ways.** It can only use Flow Studio's tools and change files in `projects/`. It cannot run commands, sign in, clear a block or edit in VN. It tells you when one of these is needed. Then close it and start `claude` yourself.
 - **The computer must be on and awake.** If it wakes up within 2 hours of the planned time, the session starts then. Later than that, it is skipped and your phone tells you.
 - **One session at a time.** If you left one open, the daily one is skipped and your phone tells you.
 - It uses your normal Claude plan. The last sessions are listed in `logs/daily.log`.

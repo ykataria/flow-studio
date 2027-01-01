@@ -10,7 +10,7 @@
 | `claude` | Starts a session at the computer |
 | `npm run phone` | Starts a session that can wait for your phone, and keeps a Mac awake |
 | `npm run telegram` | Connects your private Telegram bot |
-| `npm run schedule -- 20:00` | Starts a session every day at that time (Mac). `-- off` stops it; without a time it shows the last sessions |
+| `npm run schedule -- 20:00` | Starts a session every day at that time (Mac), unseen. Add `window` to run it in a Terminal window, `hidden` to go back. `-- off` stops it; without a time it shows the last sessions |
 | `npm run auto-choose -- 45` | Minutes before Claude goes on with its ⭐ recommendation. Also `-- on` and `-- off` |
 | `npm test`, `npm run typecheck` | Checks for developers. No browser and no credits |
 

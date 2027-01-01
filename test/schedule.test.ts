@@ -4,7 +4,7 @@ import {mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFi
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
-import {ALLOWED, claudeArgs, guides, kept, lateBy, parseTime, plist, prompt, readResult, reasonToSkip, REFUSED} from '../src/schedule.ts';
+import {ALLOWED, claudeArgs, guides, kept, lateBy, parseTime, plist, prompt, readResult, reasonToSkip, REFUSED, windowScript} from '../src/schedule.ts';
 import {Store} from '../src/store.ts';
 
 const at = {hour: 20, minute: 0}, on = (d: number, h: number, m: number) => new Date(2026, 11, d, h, m);
@@ -32,6 +32,17 @@ test('the session refuses whatever it was not given, and cannot reach the comput
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'home-'))); mkdirSync(join(home, 'skills')); mkdirSync(join(home, 'real')); symlinkSync(join(home, 'real'), join(home, 'skills', 'video-script'));
   assert.deepEqual(guides(home).slice(1), [`Read(/${home}/skills/video-script/**)`, `Read(/${home}/real/**)`]); assert.ok(guides().every((g) => a.includes(g)));
   const p = prompt(on(28, 0, 0), at); assert.match(p, /never past 00:00/); assert.match(p, /after 23:40/); assert.match(p, /next session at 20:00/);
+});
+test('in a window it is the same session with the same limits, open to the keyboard', () => {
+  const a = claudeArgs('hello', true), b = claudeArgs('hello'); assert.equal(b[0], '-p'); assert.equal(a[0], 'hello'); assert.ok(!a.includes('-p') && !a.includes('--output-format'));
+  assert.deepEqual(b.slice(1, 1 + a.length), a);
+  const p = prompt(on(28, 0, 0), at, true); assert.match(p, /press Esc and type/); assert.match(p, /stays open for the user until 00:00/); assert.doesNotMatch(p, /Nobody is at the computer/); assert.match(p, /before they press Continue/);
+  assert.match(prompt(on(28, 0, 0), at), /Nobody is at the computer/);
+  if (process.platform === 'win32') return;
+  const root = join(mkdtempSync(join(tmpdir(), 'win-')), "it's & here"); mkdirSync(join(root, 'src'), {recursive: true});
+  writeFileSync(join(root, 'src', 'schedule.ts'), 'console.log(JSON.stringify([process.argv.slice(2), process.env.CLAUDE_CONFIG_DIR, process.env.DAILY_WINDOW ?? null]))');
+  const file = join(root, 'a.command'); writeFileSync(file, windowScript('20:00', {PATH: process.env.PATH, CLAUDE_CONFIG_DIR: "/a b/it's", SECRET: 'x'}, root)); assert.ok(!readFileSync(file, 'utf8').includes('SECRET'));
+  assert.deepEqual(JSON.parse(execFileSync('sh', [file], {env: {}}).toString()), [['run', '20:00', 'here'], "/a b/it's", null]);
 });
 test('the start file is valid, with awkward folder names, and holds no token', () => {
   const file = join(mkdtempSync(join(tmpdir(), 'plist-')), 'a.plist'), text = plist(at, ['/a & b/node', '<x>.ts', 'run', '20:00'], {PATH: '/usr/bin'}, '/tmp/l');
