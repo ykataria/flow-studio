@@ -18,12 +18,14 @@ export const LANGUAGES: Record<string, string> = {
 
 // ------------------------------------------------------------------ file formats
 
+const ASK_SHAPE = 'The clips are wide, and framed so that the middle also works as 9:16. When they are joined in order, ask the user which shape to finish: vertical (9:16), wide (16:9) or both.';
 const text = z.string().trim().min(1);
 const castName = z.string().regex(/^[A-Z][A-Za-z0-9-]{1,23}$/, 'must be one word in English letters, starting with a capital, such as Mira or Old-King');
 export const projectSchema = z.strictObject({
   title: text, flow_project: text, style: z.string().trim().min(10), aspect: z.enum(['9:16', '16:9']), resolution: z.enum(['360p', '720p']),
   languages: z.array(z.enum(Object.keys(LANGUAGES) as [string, ...string[]])).min(1).max(4), audience: z.string().optional(), notes: z.string().optional(), created: z.string(),
-});
+  also_vertical: z.boolean().optional(),
+}).refine((x) => !x.also_vertical || x.aspect === '16:9', 'also_vertical needs the aspect 16:9');
 export const videoSchema = z.strictObject({
   title: text, seconds: z.number().int().positive(), goal: z.string().optional(),
   parts: z.array(z.strictObject({id: z.string().regex(/^part-\d{2}$/), title: text, seconds: z.number().int().positive()})).min(1),
@@ -266,6 +268,7 @@ export class Studio {
           if (s.characters.length + slots.length > 6) bad('more than 6 references');
           if (s.characters.length > 2) warn('more than 2 characters in one clip often mixes up faces');
         }
+        if (project.also_vertical && s.characters.length > 1) warn('the vertical cut shows only the middle third of the picture, so people side by side do not fit; use one person per shot, or one behind the other');
         if (model === 'veo-lite' && s.seconds !== 8) bad('veo-lite clips are always 8 seconds; set seconds to 8, or model to "omni" for 3 to 10');
         if (model === 'omni' && s.seconds < 3) bad('omni clips are 3 seconds or longer');
         if (model === 'veo-lite' && s.resolution === '360p') bad('veo-lite is always 720p');
@@ -351,6 +354,9 @@ export class Studio {
     return {asset: a.asset, file: a.file};
   }
 
+  /** Wide pictures that are also cut to 9:16 keep only their middle third there. */
+  private framing(project: Project) { return project.also_vertical ? 'Everyone and everything important stays in the centre of the frame, with only background towards the left and right edges.' : ''; }
+
   imageRequest(p: string, target: string): {spec: ImageSpec; hash: string; label: string} {
     const project = this.project(p), t = target.split('/');
     if (t[0] === 'cast' && t[2] === 'look' && t.length === 3) {
@@ -365,7 +371,7 @@ export class Studio {
     if (!s || !img) throw new Gate(`There is no image ${target}`);
     if (img.use) throw new Gate(`${id}.${slot} reuses ${img.use}, so there is nothing to make`);
     const references = [...new Set(img.references.map((r) => this.resolve(p, v, part, r).asset))];
-    const prompt = squash(`${untag(img.prompt!)} Style: ${project.style}. No text.`);
+    const prompt = squash(`${untag(img.prompt!)} ${this.framing(project)} Style: ${project.style}. No text.`);
     return {label: `${part.replace('part-', 'p')}${id}${slot}`, hash: hash([prompt, references, project.aspect]), spec: {kind: 'image', project: project.flow_project, prompt, aspect: project.aspect, resolution: '2k', references, folder: `${p}/videos/${v}/parts/${part}/images`}};
   }
 
@@ -395,7 +401,7 @@ export class Studio {
     const quiet = s.lines.length ? s.characters.filter((n) => !s.lines.some((l) => l.speaker === n)) : [];
     const prompt = squash([
       untag(s.video_prompt!), ...said, quiet.length ? `${quiet.join(' and ')} stay${quiet.length > 1 ? '' : 's'} silent with mouth closed.` : '', s.lines.length ? '' : 'Nobody speaks.',
-      s.sfx ? `Sound: ${untag(s.sfx)}.` : '', mode === 'references' ? `Style: ${project.style}.` : '', 'One continuous shot. No music, no captions, no on-screen text.',
+      s.sfx ? `Sound: ${untag(s.sfx)}.` : '', mode === 'references' ? `${this.framing(project)} Style: ${project.style}.` : '', 'One continuous shot. No music, no captions, no on-screen text.',
     ].join(' '));
     const model = modelOf(s), resolution = model === 'veo-lite' ? '720p' : s.resolution ?? project.resolution;
     const spec: VideoSpec = {kind: 'video', project: project.flow_project, prompt, aspect: project.aspect, model, resolution, seconds: s.seconds, references: refs, folder: `${p}/videos/${v}/parts/${part}/clips`,
@@ -445,7 +451,7 @@ export class Studio {
     });
     const dir = join(this.partDir(p, v, part), 'edit'), captions = join(dir, `captions-${lang}.srt`);
     mkdirSync(dir, {recursive: true}); if (cues.length) writeFileSync(captions, cues.join('\n'));
-    return {language: LANGUAGES[lang], aspect: project.aspect, seconds: clock, shots: list, captions: cues.length ? captions : undefined, logo: this.logo(), save_exports_in: dir,
+    return {language: LANGUAGES[lang], aspect: project.aspect, seconds: clock, shots: list, captions: cues.length ? captions : undefined, logo: this.logo(), save_exports_in: dir, ...(project.also_vertical ? {shape: ASK_SHAPE} : {}),
       ...(missing.length ? {missing_files: `${missing.join(', ')}: approved in Flow, but there is no copy on this computer. Ask the user to download it from Flow.`} : {})};
   }
 
@@ -603,7 +609,7 @@ export class Studio {
         const x = this.partNext(p, v, id);
         if (x) return x;
       }
-      if (!this.approved(p, `${v}/final`, this.finalHash(p, v))) return {step: 'final', target: `${v}/final`, do: 'All parts are done. Join them, then ask for final approval.', ask_user: true};
+      if (!this.approved(p, `${v}/final`, this.finalHash(p, v))) return {step: 'final', target: `${v}/final`, do: `All parts are done. Join them, then ask for final approval.${this.project(p).also_vertical ? ` ${ASK_SHAPE}` : ''}`, ask_user: true};
     }
     return {step: 'done', do: 'Every video is finished. Ask whether to add another with add_video.', ask_user: true};
   }
@@ -650,7 +656,7 @@ export class Studio {
     const shots = this.shots(p, v, part);
     for (const s of shots) for (const i of s.images) if (!i.use) { const x = this.made(p, `${at}/${s.id}/${i.slot}`, `image ${s.id}.${i.slot}`, 'make_images'); if (x) return x; }
     for (const s of shots) if (s.kind !== 'still') for (const g of this.languagesOf(p, s)) { const x = this.made(p, `${at}/${s.id}/clip-${g}`, `clip ${s.id} ${g}`, 'make_clip'); if (x) return x; }
-    if (!this.approved(p, `${at}/edit`, this.editHash(p, v, part))) return {step: 'edit', target: `${at}/edit`, do: 'All clips are approved. Get edit_kit for each language, edit the part, show it, then ask for approval.', ask_user: true};
+    if (!this.approved(p, `${at}/edit`, this.editHash(p, v, part))) return {step: 'edit', target: `${at}/edit`, do: `All clips are approved. Get edit_kit for each language, edit the part, show it, then ask for approval.${this.project(p).also_vertical ? ` ${ASK_SHAPE}` : ''}`, ask_user: true};
     return undefined;
   }
 
@@ -676,7 +682,7 @@ export class Studio {
     try { next = this.next(p); ready = this.ready(p); } catch (e) { if (!(e instanceof Gate)) throw e; next = {step: 'fix', do: e.message, ask_user: false}; ready = [next]; }
     const guessed = Object.entries(this.state(p).approvals).filter(([, a]) => a.auto).map(([t]) => t);
     return {
-      project: p, title: project.title, languages: project.languages, aspect: project.aspect, resolution: project.resolution, flow_project: project.flow_project, notes: project.notes, paused: this.state(p).paused, next, ready, ...(guessed.length ? {chosen_without_an_answer: guessed} : {}),
+      project: p, title: project.title, languages: project.languages, aspect: project.also_vertical ? '16:9, also cut to 9:16' : project.aspect, resolution: project.resolution, flow_project: project.flow_project, notes: project.notes, paused: this.state(p).paused, next, ready, ...(guessed.length ? {chosen_without_an_answer: guessed} : {}),
       videos: this.videos(p).map((v) => { const i = this.video(p, v); return {video: v, title: i.title, seconds: i.seconds, rough_plan: planCost(i.seconds, project.languages.length, project.resolution), parts: i.parts.map((x) => ({...x, ...this.partRow(p, v, x.id)}))}; }),
       credits_used: this.store.all().filter((j) => j.key?.startsWith(`${p}|`)).reduce((n, j) => n + (j.credits ?? 0), 0),
     };

@@ -86,7 +86,7 @@ Ask what you do not already know, at most 4 at a time, with these recommendation
 | How many videos now, and how long is each? | 1 video first; 30-60 seconds for a first try |
 | How should it be split? | 1 part up to 90 seconds; otherwise parts of 60-90 seconds |
 | Which languages? | 1 for a first try. Each extra one repeats every talking clip. |
-| Vertical or wide? | 9:16 for Shorts and Reels, 16:9 for YouTube |
+| Vertical, wide, or both? | 9:16 for Shorts and Reels, 16:9 for YouTube. For both from one set of clips: 16:9 with `also_vertical`. It costs no extra credits; the vertical cut is a little softer and shows only the middle third, so it suits one person per shot. |
 | Which resolution? | 720p. 360p is for drafts; its upscale damages faces. |
 | What visual style? | One precise sentence. Offer 3 in words. After the Connect step, make a `test_image` and adjust `style` in `project.json` before any look is approved; changing it later reopens every image. |
 | Who narrates, if anyone? | No narrator for stories, one for explainers |

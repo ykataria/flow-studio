@@ -20,6 +20,7 @@ When the clips are approved, Claude opens a project in [VN Video Editor](https:/
 | 🎞️ **An ending** | A short line or quote over the last picture, or a title card |
 | 💬 **Captions** | A separate `.srt` for the upload, or on the picture if you prefer |
 | 🌍 **Every language** | The same edit again with the other voices, titles and captions |
+| 📐 **Shape** | Vertical, wide, or both from one set of clips. Say "both" at the start, and Claude asks for the final shape when the clips are joined |
 | 📦 **Export** | Full HD (1080p), saved in the part's `edit/` folder |
 
 Before you see it, Claude looks at the frames and measures the sound. It **cannot hear**, so listen once yourself.

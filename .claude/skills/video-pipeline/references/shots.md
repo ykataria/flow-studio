@@ -32,6 +32,15 @@ An action shot can use `references` instead of `frames` when exact framing matte
 
 `references` inside an image can be `"@Name"` (the approved look) or an earlier image such as `"s01.start"`.
 
+## Wide clips that are also cut to vertical
+
+If the project has `also_vertical`, the vertical cut keeps only the middle third of each picture. The tool adds "stays in the centre of the frame" to every image and talking clip. You plan for it:
+
+- One person per shot, in the middle. For two people, use two shots, or one behind the other.
+- Put nothing the story needs near the left or right edge: no second face, no clue, no door that matters.
+- People enter and leave towards or away from the camera, or through a cut, not across the picture.
+- Look at the middle third of every result before you show it, and say if something important is outside it.
+
 ## Image prompts
 
 - First image of a place: describe the framing, and reference the place, the characters and the objects in it.

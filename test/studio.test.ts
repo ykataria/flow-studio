@@ -171,6 +171,18 @@ test('the edit kit lists approved work in order, with captions in the exact word
   assert.deepEqual(k.shots.map((x) => [x.shot, x.type, x.start]), [['s01', 'clip', 0], ['s02', 'clip', 8], ['s03', 'clip', 13], ['s04', 'still', 18]]); assert.ok(k.shots.every((x) => x.file!.startsWith(s.studio.dir(s.p)))); assert.match(k.shots[1].file!, /hi/); assert.equal(k.shots[3].on_screen_text, 'आगे जारी');
   const srt = readFileSync(k.captions!, 'utf8'); assert.match(srt, /^1\n00:00:08,300 --> 00:00:\d\d,\d{3}\nरोशनी बुझ गई।\n/); assert.match(srt, /किसी को ऊपर जाना होगा।/); assert.match(srt, /00:00:17,800\nआज रात|--> 00:00:17,800/); assert.throws(() => s.studio.editKit(s.p, V, 'part-01', 'fr'), /no French/);
 });
+test('a wide project that is also cut to vertical keeps people in the centre and asks for the final shape', () => {
+  const s = ready(), f = join(s.studio.dir(s.p), 'project.json'), shot = `${P1}/s01/start`, centre = /stays in the centre of the frame/;
+  const image = () => s.studio.imageRequest(s.p, shot).spec, look = () => s.studio.imageRequest(s.p, 'cast/Mira/look').spec.prompt, before = look();
+  assert.doesNotMatch(image().prompt, centre);
+  const set = (x: object) => writeFileSync(f, JSON.stringify({...JSON.parse(readFileSync(f, 'utf8')), ...x}));
+  set({also_vertical: true}); assert.throws(() => s.studio.project(s.p), /16:9/); set({aspect: '16:9'});
+  assert.match(image().prompt, centre); assert.equal(image().aspect, '16:9'); assert.equal(look(), before);
+  s.edit((x) => { x[0].characters = ['Mira', 'Keeper']; }); assert.match(s.studio.check(s.p, V, 'part-01').warnings.join(), /s01.*middle third/); s.shotsFile();
+  s.yes(`${P1}/shots`); for (let i = 0; i < 20 && s.studio.next(s.p).do.startsWith('Make it'); i++) { const t = s.studio.next(s.p).target!; if (/clip-en$/.test(t)) assert.match(s.studio.clipRequest(s.p, t).spec.prompt, centre); s.make(t); s.yes(t); }
+  assert.match(s.studio.next(s.p).do, /vertical \(9:16\), wide \(16:9\) or both/); assert.match(s.studio.editKit(s.p, V, 'part-01', 'en').shape!, /or both/);
+  s.yes(`${P1}/edit`); assert.equal(s.studio.next(s.p).step, 'final'); assert.match(s.studio.next(s.p).do, /or both/);
+});
 test('an approved upload keeps a file, so a still can use it; one that exists only in Flow is reported', () => {
   const run = (keep: boolean) => {
     const s = ready(), up = join(mkdtempSync(join(tmpdir(), 'up-')), 'Photo.PNG'); writeFileSync(up, 'x');

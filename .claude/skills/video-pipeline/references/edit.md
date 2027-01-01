@@ -23,6 +23,19 @@ VN explains itself: read `get_guide` with topic `editing` before the first edit,
 7. **Other languages:** `duplicate_project`, then `replace_media` on the talking clips, `import_srt` with `replaceExisting`, and change the on-screen text. Check the frames again.
 8. **The whole video:** when every part is approved, make one project from the exported parts and export it into the video's folder as `final-<language>.mp4`. With one part, the part is the final video. Record `decide` on `<video>/final`.
 
+## Wide, vertical or both
+
+Only when `edit_kit` returns `shape`. The clips are 16:9, and the user chooses the final shape once they are joined.
+
+1. Build the joined clips in 16:9 first, with trims and cuts but without titles and logo. Show frames of it, and of the middle third, then ask: **vertical, wide or both?** Recommend vertical for a part that goes out as a Reel or Short, and wide for the whole film.
+2. Wide: go on in this project.
+3. Vertical: `duplicate_project` if they want both, then `set_aspect_ratio` 9:16, so the clips fill the frame from their middle. Where a person is off centre, move that clip with `set_crop`: width 0.316, height 1, and x from 0 to 0.684 (0.342 is the middle).
+4. Add titles, logo and captions for each shape separately, because their places differ. The vertical cut removes the corner with Flow's own mark, so the logo goes in its usual place.
+5. `preview_frames` at every cut, in each shape.
+6. Export as `<part>-<language>-vertical.mp4` and `<part>-<language>-wide.mp4`. Record the approval of the edit when every shape they asked for is approved.
+
+For the whole film, join the parts in the shape they choose. If a part exists in only one shape, make the other from its VN project first; it needs no new clips and no credits.
+
 ## Music
 
 Ask which one the user wants:
