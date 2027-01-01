@@ -2,6 +2,7 @@
 // They are kept on disk: an answer or an Undo that arrives after a restart still finds its question.
 import {randomBytes} from 'node:crypto';
 import {join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import type {Event, Phone} from './phone.ts';
 import type {Question, Store} from './store.ts';
 
@@ -18,6 +19,8 @@ export class Inbox {
   private readonly store: Store;
   private readonly phone: Phone;
   private busy = false;
+  /** Something has arrived and is being worked through. */
+  sorting = false;
   private begun?: Promise<void>;
   /** Seconds of quiet that end a typed answer, because people often split one answer over several messages. */
   settle = 4;
@@ -56,8 +59,9 @@ export class Inbox {
   /**
    * Read the chat until there is news or the minutes are over. With 0 minutes it only looks.
    * Returns undefined while another call is reading, because Telegram allows one reader.
+   * `cut` ends only a quiet wait. What has already arrived is still worked through.
    */
-  async collect(o: {minutes?: number; signal?: AbortSignal; tick?: () => void} = {}): Promise<News | undefined> {
+  async collect(o: {minutes?: number; signal?: AbortSignal; cut?: AbortSignal} = {}): Promise<News | undefined> {
     if (this.busy) return undefined;
     this.busy = true;
     const news: News = {answers: [], chosen: [], expired: [], messages: [], undo: []}, end = Date.now() + (o.minutes ?? 0) * 60_000;
@@ -65,17 +69,16 @@ export class Inbox {
       await this.begin();
       let before = Date.parse(this.store.readAt ?? new Date().toISOString()); // stays until the open questions have been checked against it
       for (let pause = 1000; ;) {
-        o.tick?.();
         const due = Math.min(end, ...this.open().flatMap((q) => (q.choose_at ? [Date.parse(q.choose_at)] : []))), left = some(news) ? 0 : due - Date.now();
         let got: {events: Event[]; empty: boolean};
-        try { got = await this.phone.read(left <= 0 ? 0 : Math.max(1, Math.min(50, Math.ceil(left / 1000))), o.signal); pause = 1000; } catch (e) {
-          if (o.signal?.aborted || some(news)) break;
+        try { got = await this.phone.read(left <= 0 ? 0 : Math.max(1, Math.min(50, Math.ceil(left / 1000))), left > 0 && o.cut ? AbortSignal.any([o.cut, ...(o.signal ? [o.signal] : [])]) : o.signal); pause = 1000; } catch (e) {
+          if (o.signal?.aborted || o.cut?.aborted || some(news)) break;
           if (!(e as Error).message.startsWith('offline')) throw e;
           if (Date.now() >= end) break; // nothing is chosen for the user while their answer may be waiting unread
-          await new Promise((r) => setTimeout(r, Math.min(pause, Math.max(0, end - Date.now())))); pause = Math.min(pause * 2, 60_000); continue;
+          await sleep(Math.min(pause, Math.max(0, end - Date.now())), undefined, {signal: o.cut}).catch(() => {}); pause = Math.min(pause * 2, 60_000); continue;
         }
         const lost = (q: Question) => Date.now() - Math.max(before, Date.parse(q.at)) > KEPT;
-        this.store.readAt = new Date().toISOString();
+        this.store.readAt = new Date().toISOString(); this.sorting ||= got.events.length > 0;
         if (got.events.length) await this.sort(await this.whole(got.events, o.signal), news);
         if (!got.empty) continue; // look once more, which also confirms what was read
         for (const q of this.open()) {
@@ -87,7 +90,7 @@ export class Inbox {
       }
       if (news.chosen.length) await this.phone.send(`No answer in time, so I went with my recommendation for:\n${news.chosen.map((c) => `• ${c.about} → ${c.answer}`).join('\n')}\n\nPress Undo under a question to change it. No credits are used for anything built on these until you have confirmed them.`).catch(() => {});
       return news;
-    } finally { this.busy = false; }
+    } finally { this.busy = false; this.sorting = false; }
   }
 
   /** The user may still be typing the rest. */

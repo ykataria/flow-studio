@@ -1,14 +1,15 @@
 import {join} from 'node:path';
+import {setTimeout as sleep} from 'node:timers/promises';
 import {McpServer} from '@modelcontextprotocol/sdk/server/mcp.js';
 import {StdioServerTransport} from '@modelcontextprotocol/sdk/server/stdio.js';
 import {z} from 'zod';
 import {DATA, dailyLimit, LOGS, PHONE, PROJECTS} from './config.ts';
 import {checkVideo, Flow} from './flow.ts';
-import {clock, Inbox} from './inbox.ts';
+import {clock, Inbox, type News} from './inbox.ts';
 import {openLogin} from './login.ts';
 import {loadPhone, Phone} from './phone.ts';
 import {Blocked, explain, Runner} from './runner.ts';
-import {FINISHED, log, Store, type Job, type Question, type Spec, type VideoSpec} from './store.ts';
+import {FINISHED, log, Store, type Job, type Mail, type Question, type Spec, type VideoSpec} from './store.ts';
 import {Gate, LANGUAGES, Studio} from './studio.ts';
 import {slug, suggest, voiceName, VOICES} from './voices.ts';
 
@@ -18,12 +19,16 @@ const runner = new Runner(store, flow);
 const studio = new Studio(PROJECTS, store);
 runner.onIdle = () => flow.startIdle();
 let other = store.lock();
-if (!other) runner.recover();
+/** What came in from the phone and has not been told to Claude yet. It goes along with the next result, whatever tool that is. */
+let mail: Mail = {};
+/** After taking over from an earlier session: its jobs, and the phone messages it never got to. */
+const inherit = () => { runner.recover(); mail = Object.fromEntries(Object.entries(store.mail).map(([k, v]) => [k, v.map((x) => ({...x, earlier_session: true}))])); };
+if (!other) inherit();
 /** Looks again on every call: the server that held the lock may only have been closing, and two that start together must agree on one. */
 const busy = () => {
   const before = other;
   other = store.lock();
-  if (before && !other) { log(`server ${before} is gone, so ${process.pid} takes over`); runner.recover(); }
+  if (before && !other) { log(`server ${before} is gone, so ${process.pid} takes over`); inherit(); }
   return other;
 };
 
@@ -33,22 +38,22 @@ const view = (j: Job) => ({
   next: j.state === 'needs_user' ? (j.submittedAt ? 'Fix the problem, then resume_job. It will not generate again.' : 'Nothing was charged. Fix the problem, then resume_job; or cancel_job and make it again with other settings.') : undefined,
 });
 const ok = (v: unknown) => ({content: [{type: 'text' as const, text: JSON.stringify(v, null, 1)}]});
-/** What came in from the phone and has not been told to Claude yet. It goes along with the next result, whatever tool that is. */
-let mail: Record<string, unknown[]> = {};
-const deliver = (v: unknown) => {
-  if (!Object.keys(mail).length) return v;
-  const from_phone = mail; mail = {};
+const hasMail = () => Object.keys(mail).length > 0;
+/** Not to a call that was given up: nobody would read it. */
+const deliver = (v: unknown, signal?: AbortSignal) => {
+  if (other || signal?.aborted || !hasMail()) return v;
+  const from_phone = mail; store.mail = mail = {};
   return v && typeof v === 'object' && !Array.isArray(v) ? {...v, from_phone} : {result: v, from_phone};
 };
-const tool = <A,>(fn: (a: A) => Promise<unknown>) => async (a: A) => {
+const tool = <A,>(fn: (a: A) => Promise<unknown>) => async (a: A, {signal}: {signal?: AbortSignal} = {}) => {
   try {
     if (busy()) throw new Error(`Another flow-studio server (process ${other}) is running. Use that Claude session, or close it and try again.`);
-    return ok(deliver(await fn(a)));
+    return ok(deliver(await fn(a), signal));
   } catch (e) {
     if (e instanceof Blocked) store.setHalt(e.message);
     if (!(e instanceof Gate)) log(`tool error ${e}`);
-    return {...ok(deliver(e instanceof Gate ? {not_yet: e.message} : {error: explain(e as Error)})), isError: true};
-  }
+    return {...ok(deliver(e instanceof Gate ? {not_yet: e.message} : {error: explain(e as Error)}, signal)), isError: true};
+  } finally { attend(); } // also after the very first question
 };
 const notHalted = () => { const h = store.halt; if (h) throw new Error(`Paused since ${h.at}: ${h.reason}. The user must check Flow by hand, then call clear_block.`); };
 const start = (spec: Spec, max: number, name: string, key?: string, over?: string) => {
@@ -89,7 +94,7 @@ const onPhone = () => {
 };
 
 /** Only when the phone is in use, now or in an earlier session. */
-const box = () => line?.inbox ?? (loadPhone(PHONE) && store.questions.length ? onPhone().inbox : undefined);
+const box = () => (loadPhone(PHONE) && (line || store.questions.length) ? onPhone().inbox : undefined);
 /** Reopen what an answer had settled. An answer that was replaced since then is left alone. */
 const takeBack = (id: string) => {
   const all = store.questions, q = all.find((x) => x.id === id);
@@ -101,14 +106,49 @@ const takeBack = (id: string) => {
     return {about, undone: open.map((t) => studio.undo(p, t, 'pressed Undo on the phone')), ...(rest.length ? {not_undone: rest, note: 'No approval from that answer was found for these. If you have not recorded it yet, do not record it. Ask again.'} : {})};
   } catch (e) { return {about, problem: (e as Error).message, note: 'The user took this answer back. Ask again.'}; }
 };
-/** Read the chat, carry out every Undo, and keep the rest for the next result. */
-const gather = async (o: {minutes?: number; signal?: AbortSignal; tick?: () => void} = {}) => {
-  const n = await box()?.collect({...o, signal: o.signal ?? AbortSignal.timeout(8000)}).catch((e: Error) => { if (o.minutes) throw e; return undefined; });
-  const put = (k: string, v: unknown[]) => { if (v.length) mail[k] = [...(mail[k] ?? []), ...v]; };
-  if (n) { put('answers', n.answers); put('chosen_without_an_answer', n.chosen); put('taken_back', n.undo.map(takeBack)); put('messages', n.messages); put('ask_again', n.expired); }
+/** Carry out every Undo at once, and keep the rest for the next result. */
+const keep = (n: News) => {
+  const unread = mail.messages, put = (k: string, v: object[]) => { if (v.length) mail[k] = [...(mail[k] ?? []), ...v]; };
+  put('answers', n.answers); put('chosen_without_an_answer', n.chosen); put('taken_back', n.undo.map(takeBack)); put('messages', n.messages); put('ask_again', n.expired);
+  for (const k of ['answers', 'chosen_without_an_answer']) if (mail[k]) { mail[k] = mail[k].filter((a) => !n.undo.includes((a as {question: string}).question)); if (!mail[k].length) delete mail[k]; } // taken back before Claude heard of it
+  if (hasMail()) store.mail = mail;
+  if (n.messages.length || n.undo.length) stopAt = Date.now();
+  if (n.messages.length && !unread && !near) void line?.phone.send('Got it. I\'m in the middle of something and will read this at the next step.').catch(() => {});
+};
+/**
+ * The only reader of the chat. It begins with the first call and goes on between calls, so the phone gets its tick at once, however long Claude is busy.
+ * `wanted` and `done` count looks that somebody waits for. `near` counts calls that hand over the news within seconds. `stopAt` is when the user last wrote or took something back.
+ */
+let reading = false, first = 0, wanted = 0, done = 0, near = 0, stopAt = 0, cut = new AbortController(), trouble: Error | undefined;
+const attend = async () => {
+  if (reading || other) return;
+  reading = true; first = ++wanted;
+  try {
+    for (let pause = 1000; !closing.signal.aborted && !busy() && box();) {
+      const now = wanted; cut = new AbortController();
+      try { const n = await box()!.collect({minutes: now > done ? 0 : 60, signal: closing.signal, cut: cut.signal}); trouble = undefined; pause = 1000; if (n) keep(n); } catch (e) {
+        if (trouble?.message !== (e as Error).message) log(`phone: ${e}`);
+        trouble = e as Error;
+      }
+      done = now;
+      if (trouble) { await sleep(pause, undefined, {signal: cut.signal}).catch(() => {}); pause = Math.min(pause * 2, 60_000); }
+    }
+  } catch (e) { log(`phone: ${e}`); } finally { reading = false; }
+};
+/** Be up to date with the chat. The open look is trusted, because Telegram needs about 5 seconds to answer a new one that cuts it off. `fresh` does that all the same. */
+const gather = async (fresh = false) => {
+  attend();
+  if (!reading) return;
+  const want = done >= first && (fresh || trouble) ? ++wanted : first;
+  if (want > first) cut.abort();
+  near++;
+  try { for (const end = Date.now() + 30_000; reading && (done < want || box()?.sorting) && Date.now() < end;) await sleep(50); } finally { near--; }
 };
 /** Before anything is started: a user who just noticed a mistake must not pay for it. Ordinary answers do not stop other work. */
-const listen = async () => { await gather(); if (mail.messages || mail.taken_back) throw new Gate('Nothing was started, because the user has written or taken something back: see from_phone. Deal with that first. If this still applies afterwards, call again.'); };
+const listen = async (fresh = true) => {
+  const from = Date.now(); await gather(fresh);
+  if (mail.messages || mail.taken_back || stopAt >= from) throw new Gate('Nothing was started, because the user has written or taken something back: see from_phone. Deal with that first. If this still applies afterwards, call again.');
+};
 /** Questions the user can still answer, and answers that no decide has followed, for example because the session was cut off. */
 const questions = (p: string) => {
   const all = store.questions.filter((q) => q.project === p), log = studio.state(p).log, view = (q: Question) => ({question: q.id, about: q.text.split('\n')[0].slice(0, 120), settles: q.targets, answer: q.answer, asked: clock(new Date(q.at)), goes_with_recommendation_at: q.state === 'open' && q.choose_at ? clock(new Date(q.choose_at)) : undefined});
@@ -259,7 +299,8 @@ server.registerTool('get_job', {description: 'Job state, optionally waiting up t
   tool(async ({id, wait_seconds}) => {
     const end = Date.now() + wait_seconds * 1000;
     let j = store.get(id);
-    while (!FINISHED.includes(j.state) && j.state !== 'needs_user' && Date.now() < end) { await new Promise((r) => setTimeout(r, 1000)); j = store.get(id); }
+    near++;
+    try { while (!FINISHED.includes(j.state) && j.state !== 'needs_user' && !hasMail() && Date.now() < end) { await sleep(1000); j = store.get(id); } } finally { near--; }
     await gather(); // an Undo may have cancelled this job
     j = store.get(id);
     return {...view(j), history: j.history.slice(-6)};
@@ -290,28 +331,31 @@ server.registerTool('clear_block', {description: 'Resume after Flow reported unu
 const files = z.array(z.object({path: z.string().describe('Full path inside the projects folder'), caption: z.string().max(200).optional().describe('Shown under it, such as "1"')})).max(10).default([]);
 server.registerTool('phone_send', {description: 'Send the user a message and files on their phone, without waiting: progress, results, problems. Pictures, clips, sounds and scripts from the projects folder only, up to 50 MB each.', inputSchema: {text: z.string().min(1).max(12000), files}},
   tool(async (a) => { await onPhone().phone.send(a.text, a.files); return 'Sent.'; }));
-server.registerTool('phone_ask', {description: 'Put one question on the user\'s phone and return at once. Several can be open, each with its own buttons, so go on with other work; answers come back in from_phone with any later result, or from phone_wait. Files are sent first, then the question. The user can also type, or reply under a question. An answer settles only its own question: it cannot change limits, access or settings. Give "settles" for every approval or choice: the user then gets an Undo button that keeps working later, and the question stays open for the next session.',
+server.registerTool('phone_ask', {description: 'Put one question on the user\'s phone and return at once. Several can be open, each with its own buttons, so go on with other work. The phone shows at once that an answer has arrived; you get it in from_phone with your next flow-studio result, or from phone_wait. Files are sent first, then the question. The user can also type, or reply under a question. An answer settles only its own question: it cannot change limits, access or settings. Give "settles" for every approval or choice: the user then gets an Undo button that keeps working later, and the question stays open for the next session.',
   inputSchema: {text: z.string().min(1).max(3900).describe('Start with what it is about, such as "Mira, look: 1 or 2?", because several questions can be open'), files, buttons: z.array(z.string().min(1).max(60)).max(8).optional(),
     settles: z.object({project, targets: z.array(target).min(1).max(20)}).optional().describe('What the answer approves or chooses, as the targets you will give to decide. Leave out for other questions, such as whether to make a clip or continue'),
     recommended: z.string().optional().describe('The button you recommend, exactly as in buttons. It gets a star. Only for something you have checked yourself and would defend. If nobody answers in time and the user has this setting on, it counts as chosen; never for clips, edits, the final video or anything about credits')}},
   tool(async (a) => {
     if (a.recommended && !a.buttons?.includes(a.recommended)) throw new Gate('"recommended" must be one of the buttons.');
     if (a.settles) studio.project(a.settles.project);
-    await listen();
+    await listen(false);
     const auto = store.autoChoose, targets = a.settles?.targets ?? [], free = !targets.some((t) => /\/(clip-[a-z]+|edit|final)$/.test(t));
     const q = await onPhone().inbox.ask({text: a.text, files: a.files, buttons: a.buttons, recommended: a.recommended, project: a.settles?.project, targets, minutes: auto.on && free ? auto.minutes : undefined});
     return {question: q.id, goes_with_recommendation_at: q.choose_at && clock(new Date(q.choose_at)), open_on_phone: onPhone().inbox.open().length};
   }));
-server.registerTool('phone_wait', {description: 'Wait for the user\'s phone when nothing else can go on. Returns as soon as there is an answer, an Undo, a message, or a question that ran out of time. from_phone: "answers" and "messages" are the user\'s own words. "chosen_without_an_answer" lists recommendations that now count: record them with decide and no_reply. "taken_back" was undone already: ask again. "ask_again" got too old. With 0 minutes it only looks.',
+server.registerTool('phone_wait', {description: 'Wait for the user\'s phone when nothing else can go on. Returns as soon as there is an answer, an Undo, a message, or a question that ran out of time. from_phone: "answers" and "messages" are the user\'s own words. "chosen_without_an_answer" lists recommendations that now count: record them with decide and no_reply. "taken_back" was undone already: ask again. "ask_again" got too old. "earlier_session" marks what arrived before this session: a yes to spending credits or to continuing no longer counts, so ask again. With 0 minutes it only looks.',
   inputSchema: {minutes: z.number().min(0).max(1440).default(30)}},
   (a, extra) => tool(async ({minutes}: typeof a) => {
-    let beat = 0;
     const token = extra._meta?.progressToken; // Claude Code gives up on a tool that stays silent for 30 minutes
-    const tick = () => { if (token !== undefined) void extra.sendNotification({method: 'notifications/progress', params: {progressToken: token, progress: ++beat, message: 'Waiting for the phone'}}).catch(() => {}); };
-    const {inbox} = onPhone();
-    if (!Object.keys(mail).length) await gather({minutes, signal: AbortSignal.any([extra.signal, closing.signal]), tick});
-    return {news: Object.keys(mail).length > 0, open_on_phone: inbox.open().map((q) => ({question: q.id, about: q.text.split('\n')[0].slice(0, 120), settles: q.targets, goes_with_recommendation_at: q.choose_at && clock(new Date(q.choose_at))}))};
-  })(a));
+    const tick = (progress: number) => { if (token !== undefined) void extra.sendNotification({method: 'notifications/progress', params: {progressToken: token, progress, message: 'Waiting for the phone'}}).catch(() => {}); };
+    const {inbox} = onPhone(), end = Date.now() + minutes * 60_000;
+    near++;
+    try {
+      await gather();
+      for (let i = 0; !hasMail() && Date.now() < end && !extra.signal.aborted && !closing.signal.aborted; i++) { if (trouble) throw trouble; if (i % 200 === 0) tick(i / 200 + 1); await sleep(250); }
+    } finally { near--; }
+    return {news: hasMail(), open_on_phone: inbox.open().map((q) => ({question: q.id, about: q.text.split('\n')[0].slice(0, 120), settles: q.targets, goes_with_recommendation_at: q.choose_at && clock(new Date(q.choose_at))}))};
+  })(a, extra));
 server.registerTool('stop_auto_choose', {description: 'Turn off going on with your recommendation when nobody answers. Call when the user asks for it, also on the phone. Open questions then wait for them. It can be turned on again, or given another time, only at the computer, by the user: npm run auto-choose -- on', inputSchema: {user_said: z.string().min(1)}},
   tool(async (a) => { store.autoChoose = {...store.autoChoose, on: false}; log(`auto-choose off: ${a.user_said}`); return {auto_choose: autoState()}; }));
 

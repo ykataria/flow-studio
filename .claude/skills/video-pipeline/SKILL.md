@@ -25,6 +25,9 @@ If the `flow-studio` tools are missing, Claude was not started in the pipeline's
 **On their phone:** when the user says they are leaving the computer or want to use their phone, check that `project_status` shows `phone: ready`. From then on they see only what you send there. Ask every question with `phone_ask`, send results and problems with `phone_send`, and never open a terminal dialog, because the work would hang. Attach the files themselves. Go back to the terminal as soon as they write there.
 
 - `phone_ask` returns at once. Several questions can be open, and the user answers them in any order, whenever they have time. Answers come back in `from_phone` with any later result.
+- The chat is read all the time, so the user sees at once that an answer has arrived. You get it only with your next flow-studio result. During long work with other tools, such as an edit in VN, call `phone_wait` with 0 minutes between the steps.
+- While they are on the phone, do not end your turn without `phone_wait`, or nothing wakes you when they write. The exception is after `pause_project`.
+- `earlier_session` marks what arrived before this session began. A yes to credits or to continuing no longer counts then: ask again.
 - Begin each question and each caption with what it is about, such as "Mira, look: 1 or 2?" and "Mira 1". One item per question, with buttons such as `1`, `2`, `Change something`. Setup questions can go together, up to 4 in one numbered message.
 - For every approval or choice, give `settles` with the targets you will pass to `decide`. The user then gets an **Undo** button. Leave it out for other questions, such as making a clip or continuing.
 - If they press `Change something`, ask what with another `phone_ask`.

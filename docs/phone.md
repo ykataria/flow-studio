@@ -35,9 +35,10 @@ Then say **"Use my phone."** This command keeps a Mac awake and lets a question 
 ## Good to know
 
 - **Only you.** Only the chat that sent the 6-digit code is listened to.
+- **One tap is enough.** While a video session is open, it listens all the time. Your tap gets its ✓ within a second or two, even when Claude is busy, and a typed message gets a short "Got it". Claude acts on it after the step it is on, which can take a few minutes. Nothing is lost if the session closes first: the next one gets it.
 - **Any order.** Several questions can be open at once. Claude goes on with whatever does not depend on them. If the session has ended, answer within 24 hours and the next session picks it up.
 - **No answer?** After 30 minutes Claude goes on with the option marked ⭐ and tells you. This is for free work only. Clips, edits and anything about credits always wait for you, and you confirm the choices before credits are spent on them. To change it: `npm run auto-choose -- off`, `-- on`, or `-- 45` for 45 minutes.
-- **Wrong button?** Every approval has an **Undo** button. If no session is open, Telegram keeps your tap for 24 hours. After that, tell Claude which choice to undo.
+- **Wrong button?** Every approval has an **Undo** button. It works at once and cancels what is based on that choice and has not started yet. If no session is open, Telegram keeps your tap for 24 hours. After that, tell Claude which choice to undo.
 - **What is sent.** Only pictures, clips, sounds and scripts from `projects/`, up to 50 MB each. Telegram stores them, and bot chats are not end-to-end encrypted.
 
 ## A session every day

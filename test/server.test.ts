@@ -3,7 +3,7 @@ import {spawn} from 'node:child_process';
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
-import {test} from 'node:test';
+import {describe, test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
@@ -90,12 +90,13 @@ test('without an answer the recommendation is recorded as exactly that; clips ar
     const {project} = await call('start_project', demo), target = 'cast/Kettle/look', settles = {project, targets: [target]}, store = new Store(join(d, 'data')); kettle(d, project);
     assert.match((await call('phone_ask', {text: 'Q', buttons: ['1'], recommended: '3', settles})).not_yet, /one of the buttons/); assert.equal((await call('phone_ask', {text: 'Clip?', buttons: ['Yes'], recommended: 'Yes', settles: {project, targets: ['v/part-01/s01/clip-en']}})).goes_with_recommendation_at, undefined);
     const {question} = await call('phone_ask', {text: 'Kettle: 1 or 2?', buttons: ['1', '2'], recommended: '2', settles}); store.changeQuestion(question, {choose_at: new Date().toISOString()});
-    const w = await call('phone_wait', {minutes: 1}); assert.deepEqual([w.from_phone.answers, w.from_phone.chosen_without_an_answer[0].answer], [undefined, '2']); assert.match((await call('decide', {project, target, decision: 'approve', no_reply: true, choice: '1', asset: 'k'})).not_yet, /told that 2/);
+    const look = () => call('make_images', {project, target}); // looks at the chat afresh, so a changed time counts at once
+    const w = await look(); assert.deepEqual([w.from_phone.answers, w.from_phone.chosen_without_an_answer[0].answer], [undefined, '2']); assert.match((await call('decide', {project, target, decision: 'approve', no_reply: true, choice: '1', asset: 'k'})).not_yet, /told that 2/);
     await call('decide', {project, target, decision: 'approve', no_reply: true, asset: 'kettle-2'}); const a = () => JSON.parse(readFileSync(join(d, 'projects', project, 'state.json'), 'utf8')).approvals[target]; assert.deepEqual([a().auto, a().said], [true, '(no answer in time)']); assert.deepEqual((await call('project_status', {project})).chosen_without_an_answer, [target]);
     await call('decide', {project, target, decision: 'approve', user_said: 'keep it'}); assert.deepEqual([a().auto, a().said, a().asset], [undefined, 'keep it', 'kettle-2']);
-    const pick = async () => { const {question: id} = await call('phone_ask', {text: 'Kettle again?', buttons: ['1', '2'], recommended: '2', settles}); store.changeQuestion(id, {choose_at: new Date().toISOString()}); await call('phone_wait', {minutes: 1}); return web.edits().at(-1)!.buttons[0].callback_data; };
+    const pick = async () => { const {question: id} = await call('phone_ask', {text: 'Kettle again?', buttons: ['1', '2'], recommended: '2', settles}); store.changeQuestion(id, {choose_at: new Date().toISOString()}); await look(); return web.edits().at(-1)!.buttons[0].callback_data; };
     const record = () => call('decide', {project, target, decision: 'approve', no_reply: true, asset: 'kettle-2'}), refused = async () => assert.match((await record()).not_yet, /only the user can decide/);
-    web.press(await pick()); const back = await call('project_status', {project}); assert.equal(back.from_phone.taken_back.length, 1); assert.equal(back.answered_but_not_recorded, undefined); await refused();
+    web.press(await pick()); assert.equal((await look()).from_phone.taken_back.length, 1); assert.equal((await call('project_status', {project})).answered_but_not_recorded, undefined); await refused();
     await pick(); await record(); assert.equal(a().auto, true); await call('decide', {project, target, decision: 'undo', user_said: 'not that one'}); await refused(); assert.equal(a(), undefined);
     await pick(); await record(); await call('decide', {project, target, decision: 'redo', user_said: 'make new ones'}); assert.equal(a(), undefined); await refused();
     assert.equal((await call('stop_auto_choose', {user_said: 'do not choose for me'})).auto_choose, 'off'); assert.equal((await call('phone_ask', {text: 'Q', buttons: ['1'], recommended: '1', settles})).goes_with_recommendation_at, undefined);
@@ -121,4 +122,41 @@ test('a second session cannot read the chat or close the questions of the one th
     for (const [name, a] of [['project_status', {}], ['phone_wait', {minutes: 1}], ['phone_ask', {text: 'Q'}], ['stop_auto_choose', {user_said: 'x'}]] as const) assert.match(((await two.callTool({name, arguments: a})) as {content: {text: string}[]}).content[0].text, /Another flow-studio server/);
     await two.close(); await new Promise((r) => setTimeout(r, 300)); assert.equal(web.of('getUpdates').length, reads); assert.equal(web.edits().length, 0); web.press(web.asked()[0][0].callback_data); assert.equal((await one.call('phone_wait', {minutes: 1})).from_phone.answers[0].answer, 'Yes');
   } finally { await two.close(); await one.close(); web.close(); }
+});
+const gotIt = (web: {of: (m: string) => {body: string}[]}) => web.of('sendMessage').filter((c) => /in the middle of something/.test(c.body)).length;
+describe('the phone is read all the time', {concurrency: true}, () => { // typed text takes 4 quiet seconds, a picture counts at once
+test('while Claude is busy elsewhere, a tap gets its tick, typed text gets one reply, and Undo cancels what has not started', async () => {
+  const {d, env} = home(), web = await chat(d), data = join(d, 'data'); mkdirSync(data); writeFileSync(join(data, 'halt.json'), HALT); const {call, close} = await session(d, env, web.args), store = new Store(data);
+  try {
+    const {project} = await call('start_project', demo), ask = (n: string) => call('phone_ask', {text: `${n}: 1 or 2?`, buttons: ['1', '2'], settles: {project, targets: [`cast/${n}/look`]}}); kettle(d, project);
+    await ask('Kettle'); await ask('Cup'); await call('decide', {project, target: 'cast/Cup/look', decision: 'approve', user_said: '1', asset: 'cup-1'}); const undoCup = web.edits()[0].buttons[0].callback_data;
+    const job = store.create({kind: 'image', project: 'Demo', prompt: 'x', aspect: '1:1', resolution: '1k', references: ['cup-1']}, 0, 'x', `${project}|v/part-01/s01/start|1`);
+    // No tool is called from here on.
+    web.press(web.asked()[0][1].callback_data); await until(() => web.edits().length === 2); assert.match(web.edits()[1].text, /✓ 2$/); assert.match(web.of('answerCallbackQuery')[0].body, /Got it: 2/); assert.equal(gotIt(web), 0);
+    web.press(undoCup); await until(() => store.get(job.id).state === 'cancelled'); assert.equal(JSON.parse(readFileSync(join(d, 'projects', project, 'state.json'), 'utf8')).approvals['cast/Cup/look'], undefined);
+    web.press(web.edits()[1].buttons[0].callback_data); await until(() => /Taken back/.test(web.edits().at(-1)!.text) && web.edits().length === 4);
+    web.picture('logo.png', {caption: 'make the cup blue'}); await until(() => gotIt(web) === 1); web.text('and the kettle red'); await until(() => (store.mail.messages ?? []).length === 2); assert.equal(gotIt(web), 1);
+    const got = (await call('list_jobs')).from_phone; assert.deepEqual(got.messages.map((m: any) => m.text), ['make the cup blue', 'and the kettle red']); assert.equal(got.taken_back.length, 2); assert.equal(got.answers, undefined, 'a choice that was taken back is not passed on');
+    assert.deepEqual(store.mail, {}); assert.equal((await call('project_status')).from_phone, undefined);
+    const wait = call('phone_wait', {minutes: 1}); await new Promise((r) => setTimeout(r, 300)); web.picture('logo.png', {caption: 'hello'}); assert.deepEqual((await wait).from_phone.messages.map((m: any) => m.text), ['hello']); assert.equal(gotIt(web), 1, 'somebody is listening, so no reply is needed');
+  } finally { await close(); web.close(); }
+});
+test('what the last session was never told is passed to the next one and marked; a session that only stands by does not get it', async () => {
+  const {d, env} = home(), web = await chat(d), store = new Store(join(d, 'data')); let s = await session(d, env, web.args), by: typeof s | undefined;
+  try {
+    await s.call('phone_ask', {text: 'Make the clip for 12 credits?', buttons: ['Make it']}); by = await session(d, env, web.args);
+    web.press(web.asked()[0][0].callback_data); web.picture('logo.png', {caption: 'a bit brighter, please'}); await until(() => !!store.mail.answers && !!store.mail.messages);
+    const standby = await by.call('project_status'); assert.match(standby.error, /Another flow-studio server/); assert.equal(standby.from_phone, undefined); await by.close(); await s.close(); assert.ok(store.mail.messages);
+    s = await session(d, env, web.args); const {from_phone} = await s.call('project_status'); assert.deepEqual([from_phone.answers[0].answer, from_phone.answers[0].earlier_session, from_phone.messages[0].text, from_phone.messages[0].earlier_session], ['Make it', true, 'a bit brighter, please', true]);
+    assert.deepEqual(store.mail, {}); web.picture('logo.png'); assert.equal((await s.call('phone_wait', {minutes: 1})).from_phone.messages[0].earlier_session, undefined);
+  } finally { await by?.close(); await s.close(); web.close(); }
+});
+test('the reader gets over a lost connection, says when the bot key is refused, and takes a new key without a restart', async () => {
+  const {d, env} = home(), web = await chat(d), {call, close} = await session(d, env, web.args), key = (token: string) => writeFileSync(join(d, 'phone.json'), JSON.stringify({token, bot: 'b', chat: ME}));
+  try {
+    await call('phone_ask', {text: 'Continue?', buttons: ['Yes']}); await until(() => web.of('getUpdates').some((c) => c.json.timeout > 0)); web.drop(2); web.server.closeAllConnections(); await until(() => web.of('getUpdates').length >= 5); await call('phone_ask', {text: 'And this?', buttons: ['Yes']}); web.press(web.asked()[1][0].callback_data); assert.equal((await call('phone_wait', {minutes: 1})).from_phone.answers[0].answer, 'Yes');
+    key(`987654321:${'X'.repeat(35)}`); web.picture('logo.png'); await call('phone_wait', {minutes: 1}); assert.match((await call('phone_wait', {minutes: 1})).error, /does not accept the bot token/);
+    key(TOKEN); web.picture('logo.png', {caption: 'back again'}); assert.ok((await call('phone_wait', {minutes: 1})).from_phone.messages.some((m: any) => m.text === 'back again'));
+  } finally { await close(); web.close(); }
+});
 });

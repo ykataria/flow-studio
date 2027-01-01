@@ -22,7 +22,7 @@ export const telegram = async () => {
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   const of = (m: string) => calls.filter((c) => c.method === m);
   return {
-    calls, queue, of, base: `http://127.0.0.1:${(server.address() as {port: number}).port}`, close: () => { server.closeAllConnections(); server.close(); }, drop: (k: number) => { down = k; },
+    server, calls, queue, of, base: `http://127.0.0.1:${(server.address() as {port: number}).port}`, close: () => { server.closeAllConnections(); server.close(); }, drop: (k: number) => { down = k; },
     text: (t: string, o: {chat?: number; type?: string; under?: number} = {}) => queue.push({update_id: id++, message: {message_id: 1, date: 0, text: t, chat: {id: o.chat ?? ME, type: o.type ?? 'private'}, from: {id: o.chat ?? ME}, ...(o.under ? {reply_to_message: {message_id: o.under}} : {})}}),
     press: (data: string, from = ME) => queue.push({update_id: id++, callback_query: {id: 'c', data, from: {id: from}, message: {message_id: 1, date: 0, chat: {id: ME, type: 'private'}}}}),
     photo: () => queue.push({update_id: id++, message: {message_id: 1, date: 0, chat: {id: ME, type: 'private'}}}),

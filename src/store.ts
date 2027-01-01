@@ -31,6 +31,7 @@ export type Question = {
   at: string; choose_at?: string; state: 'open' | 'answered' | 'chosen' | 'closed'; answer?: string;
 };
 export type AutoChoose = {on: boolean; minutes: number};
+export type Mail = Record<string, object[]>;
 
 export const FINISHED: State[] = ['done', 'failed', 'cancelled'];
 
@@ -113,6 +114,9 @@ export class Store {
   /** When the chat was last read. */
   get readAt(): string | undefined { return this.file<{at?: string}>('phone-read.json', {}).at; }
   set readAt(at: string | undefined) { this.write(join(this.dir, 'phone-read.json'), {at}); }
+  /** What came from the phone and has not been told to Claude yet. On disk, so that closing the session does not lose it. */
+  get mail(): Mail { return this.file<Mail>('mail.json', {}); }
+  set mail(v: Mail) { this.write(join(this.dir, 'mail.json'), v); }
   /** Read each time, so a change counts at once, also in a session that is already open. */
   get autoChoose(): AutoChoose { return {on: true, minutes: 30, ...this.file<{auto_choose?: Partial<AutoChoose>}>('settings.json', {}).auto_choose}; }
   set autoChoose(v: AutoChoose) {
